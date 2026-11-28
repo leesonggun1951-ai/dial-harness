@@ -22,13 +22,24 @@ if os.path.exists(hist):
     rows = list(csv.DictReader(open(hist, encoding="utf-8")))
     for r in rows:
         prev[r["티커"]] = r
+HEAD = ["날짜", "티커", "종가", "추세", "30주선_괴리%", "20일변동성%", "다이얼%", "비중한도%", "손절_닿음",
+        "심리온도", "심리온도_순위%", "VIX", "VIX_5일변화"]  # 261129 E26: 세 숫자 칸(SOXX 줄에만 적음)
+if os.path.exists(hist):
+    with open(hist, encoding="utf-8") as f:
+        rr = list(csv.reader(f))
+    if rr and rr[0] != HEAD:  # 옛 머리줄이면 새 칸을 붙여 다시 쓴다(옛 줄의 빈 칸은 비워 둠)
+        with open(hist, "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f); w.writerow(HEAD)
+            for r in rr[1:]:
+                w.writerow(r + [""] * (len(HEAD) - len(r)))
 if data.get("상태") == "계산":
     cuts = []
+    tn = data.get("세숫자") or {}
     new = not os.path.exists(hist)
     with open(hist, "a", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         if new:
-            w.writerow(["날짜", "티커", "종가", "추세", "30주선_괴리%", "20일변동성%", "다이얼%", "비중한도%", "손절_닿음"])
+            w.writerow(HEAD)
         for t, r in data["결과"].items():
             if "다이얼%" not in r:
                 continue
@@ -38,7 +49,9 @@ if data.get("상태") == "계산":
             if old not in (None, "") and float(old) - r["비중한도%"] > 20:
                 cuts.append(t)
             w.writerow([r["종가일"], t, r["종가"], r["추세"], r["30주선_괴리%"], r["20일변동성%"],
-                        r["다이얼%"], r["비중한도%"], r.get("병조", {}).get("손절_닿음", "")])
+                        r["다이얼%"], r["비중한도%"], r.get("병조", {}).get("손절_닿음", "")] +
+                       ([("" if tn.get(k) is None else tn.get(k)) for k in ("심리온도", "심리온도_순위%", "VIX", "VIX_5일변화")]
+                        if t == "SOXX" else ["", "", "", ""]))
     if cuts:
         data["알림줄"] += " · 줄임 신호: " + ", ".join(cuts)
 q = subprocess.run([sys.executable, "paper.py"], capture_output=True, text=True)
@@ -59,6 +72,15 @@ if os.path.exists("docs/data.json"):
     except Exception as e:
         s["해석"] = [{"제목": "지금 상태", "글": f"해석을 만들지 못했다({type(e).__name__})."}]
         s["경고등"] = ""
+    # 261129 D21·E28: 세 숫자(오늘)와 지난 4주(20거래일) 기록 — 아침 메모와 페이지 그래프가 읽는다
+    s["세숫자"] = data.get("세숫자") or s.get("세숫자")
+    try:
+        rows = [r for r in csv.DictReader(open(hist, encoding="utf-8")) if r["티커"] == "SOXX"][-20:]
+        f2 = lambda v: float(v) if v not in (None, "") else None
+        s["세숫자4주"] = [{"날짜": r["날짜"], "다이얼%": f2(r["다이얼%"]), "심리온도": f2(r.get("심리온도")),
+                          "VIX": f2(r.get("VIX"))} for r in rows]
+    except Exception:
+        pass
     s["갱신"] = _dt.datetime.now(_dt.timezone(_dt.timedelta(hours=9))).strftime("%Y-%m-%d %H:%M (한국)")
     json.dump(s, open("docs/data.json", "w", encoding="utf-8"), ensure_ascii=False)
 print(data["알림줄"]); print(data["장부"])

@@ -28,7 +28,7 @@ def build(dial, paper):
 
     # 2. 다시 열리는 조건
     cond = []
-    for t in ["QQQ"] + held:
+    for t in ["SPY"] + held:  # 시장 브레이크 = SPY(0절 44번, Mr.Red 261124)
         r = res.get(t)
         if not r or "30주선" not in r:
             continue

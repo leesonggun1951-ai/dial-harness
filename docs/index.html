@@ -54,8 +54,14 @@
   <div class="meta" id="meta">불러오는 중…</div>
 
   <div class="box">
-    <div class="meta">오늘 다이얼</div>
+    <div class="meta">오늘 다이얼 (장기 이평선 + 흔들림)</div>
     <div class="dial" id="dial">-</div>
+    <div class="meta" id="three" style="margin-top:6px">-</div>
+  </div>
+
+  <div class="box" id="tnBox">
+    <div class="meta">세 숫자 4주 · 다이얼(얼마나 들고 있을지) · 심리온도(움직임의 무게) · VIX(하락 보험료) — 심리온도와 VIX는 참고 숫자, 비중은 다이얼이 정한다</div>
+    <div id="tn">-</div>
   </div>
 
   <div class="box interp" id="opBox">
@@ -118,11 +124,39 @@ fetch("data.json?t=" + Date.now()).then(r => r.json()).then(s => {
     `기준 ${s["기준일"]} · 마지막 종가 ${s["마지막_종가일"]} · 갱신 ${s["갱신"] || "-"} · 배분 ` +
     Object.entries(s["배분%"]).map(([t, v]) => `${t} ${v}%`).join(" · ");
   document.getElementById("dial").textContent = s["다이얼줄"] || "-";
+  (function(){ const t = s["세숫자"] || {}; const f = (v, d) => v == null ? "확인 불가" : v.toFixed(d);
+    document.getElementById("three").textContent = `심리온도 SOXX ${f(t["심리온도"], 2)}` +
+      (t["심리온도_순위%"] != null ? ` (4년 중 상위 ${t["심리온도_순위%"]}%)` : "") +
+      ` · VIX ${f(t["VIX"], 2)}` + (t["VIX_5일변화"] != null ? ` (5일 ${t["VIX_5일변화"] > 0 ? "+" : ""}${t["VIX_5일변화"].toFixed(2)})` : "");
+    const rows = s["세숫자4주"] || []; const el = document.getElementById("tn");
+    if (rows.length < 2) { el.innerHTML = "<p class='note'>기록이 쌓이는 중이다(하루 한 줄).</p>"; return; }
+    const W = 820, H = 92, L = 70, R = 12, n = rows.length, x = i => L + (W - L - R) * (n === 1 ? 0 : i / (n - 1));
+    const panel = (key, name, color, fmt) => {
+      const v = rows.map(r => r[key]); const ok = v.filter(z => z != null);
+      if (!ok.length) return `<p class="note">${name}: 기록 없음</p>`;
+      let lo = Math.min(...ok), hi = Math.max(...ok); if (hi === lo) { hi += 1; lo -= 1; }
+      const y = z => 10 + (H - 28) * (1 - (z - lo) / (hi - lo));
+      let d = "", pts = "";
+      v.forEach((z, i) => { if (z == null) return; d += (d ? "L" : "M") + x(i).toFixed(1) + " " + y(z).toFixed(1);
+        pts += `<circle cx="${x(i).toFixed(1)}" cy="${y(z).toFixed(1)}" r="2.6" fill="${color}"><title>${rows[i]["날짜"]} ${name} ${fmt(z)}</title></circle>`; });
+      const last = ok[ok.length - 1];
+      return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${name} 4주">
+        <text x="0" y="22" font-size="13" fill="var(--ink)" font-weight="600">${name}</text>
+        <text x="0" y="40" font-size="12" fill="var(--sub)">${fmt(last)}</text>
+        <line x1="${L}" x2="${W - R}" y1="${H - 18}" y2="${H - 18}" stroke="var(--line)"/>
+        <path d="${d}" fill="none" stroke="${color}" stroke-width="2"/>${pts}
+        <text x="${L}" y="${H - 4}" font-size="11" fill="var(--sub)">${rows[0]["날짜"].slice(5)}</text>
+        <text x="${W - R}" y="${H - 4}" font-size="11" fill="var(--sub)" text-anchor="end">${rows[n - 1]["날짜"].slice(5)}</text></svg>`;
+    };
+    el.innerHTML = panel("다이얼%", "다이얼 %", "var(--c4)", z => z.toFixed(0) + "%") +
+                   panel("심리온도", "심리온도", "var(--c2)", z => z.toFixed(2)) +
+                   panel("VIX", "VIX", "var(--dn)", z => z.toFixed(2));
+  })();
   const esc = t => String(t).replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
   document.getElementById("interp").innerHTML = (s["해석"] || []).length
     ? s["해석"].map(x => `<p class="ih"><b>${esc(x["제목"])}</b></p>` + fmtLines(x["글"])).join("")
-    : "<p>내일 07:00 자동 실행부터 나온다.</p>";
-  (function(){ const t = s["경고등"] || "고장 경고등: 내일 07:00 자동 실행부터 나온다.";
+    : "<p>내일 06:37 자동 실행부터 나온다.</p>";
+  (function(){ const t = s["경고등"] || "고장 경고등: 내일 06:37 자동 실행부터 나온다.";
     const k = t.indexOf(":"); const head = k > 0 ? t.slice(0, k) : "고장 경고등"; const body = k > 0 ? t.slice(k + 1) : t;
     document.getElementById("stop").innerHTML = `<b>${esc(head)}</b>` + fmtLines(body, true); })();
 
@@ -185,7 +219,7 @@ fetch("data.json?t=" + Date.now()).then(r => r.json()).then(s => {
   document.getElementById("foot").innerHTML = "<b>계산</b>" + fmtLines(
     `${s["기준일"]} 종가에서 출발, 배분 비율을 매일 다시 맞춘다고 가정, 노출 변화마다 비용 0.1%. ` +
     `신호는 그날 종가로 정하고 다음 거래일부터 적용. 가상 액션은 노출이 5%p 이상 바뀐 날만 적음. ` +
-    `모델 기준 가상 기록이며 매매 권유가 아니다. 매일 한국 07:00(화~토) 깃허브가 자동으로 고친다.`);
+    `모델 기준 가상 기록이며 매매 권유가 아니다. 매일 한국 06:37(화~토) 깃허브가 자동으로 고친다.`);
 }).catch(e => { document.getElementById("meta").textContent = "자료를 못 읽음: " + e; });
 </script>
 </body>

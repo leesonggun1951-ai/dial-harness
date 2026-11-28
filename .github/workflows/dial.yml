@@ -1,7 +1,7 @@
 name: dial
 on:
   schedule:
-    - cron: "0 22 * * 1-5"   # 한국 화~토 07:00 (미국장 마감 뒤)
+    - cron: "37 21 * * 1-5"   # 한국 화~토 06:37 (261129: 정각 몰림 피함, 늦으면 dial_core가 5분 뒤 한 번 더 받음)
   workflow_dispatch:
     inputs:
       force:
