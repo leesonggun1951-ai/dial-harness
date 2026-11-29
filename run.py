@@ -81,6 +81,12 @@ if os.path.exists("docs/data.json"):
                           "VIX": f2(r.get("VIX"))} for r in rows]
     except Exception:
         pass
+    # 261129 Mr.Red: 다이얼 구간(SPY·SOXX) — 아침 메모 "구간 줄"의 원본. 실패해도 나머지는 돈다.
+    try:
+        import segment
+        s["구간"] = segment.build(("SPY", "SOXX"))
+    except Exception as e:
+        s["구간"] = {"오류": type(e).__name__}
     s["갱신"] = _dt.datetime.now(_dt.timezone(_dt.timedelta(hours=9))).strftime("%Y-%m-%d %H:%M (한국)")
     json.dump(s, open("docs/data.json", "w", encoding="utf-8"), ensure_ascii=False)
 print(data["알림줄"]); print(data["장부"])
