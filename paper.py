@@ -1,11 +1,13 @@
 # paper.py — 가상 장부 + 매일 보는 페이지 자료 (Mr.Red 261123)
-# 네 가지 노출 방식을 4/17부터(261127부터 SOXX 100%) 나란히 돌린다. 매번 시세로 처음부터 다시 계산(저장 상태 없음).
+# 다섯 가지 노출 방식(261130 5번 시험 추가)을 4/17부터(261127부터 SOXX 100%) 나란히 돌린다. 매번 시세로 처음부터 다시 계산(저장 상태 없음).
 # 방식 이름은 줄이지 않고 다 쓴다. 배분 = holdings.json의 weight(주식 자금 중 %), 남는 몫은 현금(수익 0).
 # 신호는 그날 종가로 정하고 다음 거래일부터 적용, 노출 변화 1회당 비용 0.1%. 매매 권유가 아닌 모델 기준 가상 기록.
 import json, csv, os, numpy as np, pandas as pd, yfinance as yf
 START = "2026-04-17"
 NAMES = ["보유(지금 그대로, 항상 100%)", "올인/털기(추세만: 30주선 위 100%·아래 0%)",
-         "변동성만 조절(30%÷20일 변동성)", "추세×변동성(지금 다이얼)"]
+         "변동성만 조절(30%÷20일 변동성)", "추세×변동성(지금 다이얼)",
+         "방향추세×변동성(5번 시험: 30주선 위+30주선 오름)"]
+# 261130 Mr.Red "진행": 5번 = 4번에 30주선 방향(지난주보다 오름) 조건을 더한 시험 장부. 12/21 4주 시험 끝에 4번과 견줘 본 규칙 여부를 정한다.
 STEP = 5  # 가상 액션으로 적는 최소 변화(%p)
 hold = json.load(open("holdings.json", encoding="utf-8"))
 alloc = {t: float(v["weight"]) / 100 for t, v in hold.items() if v.get("weight")}
@@ -18,8 +20,9 @@ def weights(p):
     r = p.pct_change()
     wk = p.resample("W-FRI").last(); sma = wk.rolling(30).mean()
     tr = (wk > sma).astype(float).reindex(p.index, method="ffill").fillna(0)
+    tr5 = ((wk > sma) & (sma > sma.shift(1))).astype(float).reindex(p.index, method="ffill").fillna(0)
     vm = (0.30 / (r.rolling(20).std() * np.sqrt(252))).clip(upper=1).fillna(0)
-    return dict(zip(NAMES, [pd.Series(1.0, index=p.index), tr, vm, tr * vm]))
+    return dict(zip(NAMES, [pd.Series(1.0, index=p.index), tr, vm, tr * vm, tr5 * vm]))
 W = {t: weights(px[t]) for t in tick}
 r = px.pct_change().fillna(0)
 days = px.index[px.index >= START]

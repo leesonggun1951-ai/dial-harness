@@ -8,12 +8,14 @@
 # 규칙: 다이얼 = 추세(금요일 주봉 종가 > 30주선 ? 1 : 0) × min(1, 30% ÷ 최근 20거래일 변동성)
 #       종목 비중 한도 = min(SPY 다이얼, 종목 다이얼)
 #       비중을 줄이는 판단만 매일(한도가 직전 기록보다 20%p 넘게 낮으면 "줄임"), 늘리는 판단은 금요일 종가 뒤에만.
+#       30주선 방향(261130 Mr.Red "진행", 5번 시험): 30주선이 지난주보다 오르면 "오름", 아니면 "내림".
+#       방향다이얼% = 추세 × 방향 × 변동성 배수 — 표시·기록용 시험값이고 다이얼%·비중한도%는 바꾸지 않는다(12/21 4주 시험 뒤 Mr.Red가 정함).
 #       손절 = 진입가 × (1 − 7.5%), 한 번에 거는 손실 1.5% → 종목 비중 최대 20%.
 import sys, os, time, json, datetime as dt
 import numpy as np, pandas as pd, yfinance as yf
 from zoneinfo import ZoneInfo
 
-VER = "v261129a"
+VER = "v261130a"
 TARGET_VOL, SMA_WEEKS, VOL_DAYS = 0.30, 30, 20
 STOP, RISK = 0.075, 0.015
 
@@ -77,13 +79,18 @@ for t in tickers:
     sma = wk.rolling(SMA_WEEKS).mean()
     wclose, wsma = float(wk.loc[last_fri]), float(sma.loc[last_fri])
     trend = 1 if wclose > wsma else 0
+    prev_sma = sma.shift(1).loc[last_fri]
+    rising = 1 if (not np.isnan(prev_sma) and wsma > float(prev_sma)) else 0
     vol = float(px.pct_change().tail(VOL_DAYS).std() * np.sqrt(252))
     vmult = min(1.0, TARGET_VOL / vol) if vol > 0 else 1.0
     res[t] = {"종가": round(float(px.iloc[-1]), 2), "종가일": str(px.index[-1].date()),
               "추세_기준일": str(last_fri.date()), "주봉종가": round(wclose, 2), "30주선": round(wsma, 2),
               "30주선_괴리%": round((wclose / wsma - 1) * 100, 1), "추세": trend,
               "20일변동성%": round(vol * 100, 1), "변동성배수": round(vmult, 2),
-              "다이얼%": round(trend * vmult * 100)}
+              "다이얼%": round(trend * vmult * 100),
+              "30주선_방향": "오름" if rising else "내림",
+              "30주선_지난주": None if np.isnan(prev_sma) else round(float(prev_sma), 2),
+              "방향다이얼%": round(trend * rising * vmult * 100)}
 
 mkt = res.get(MKT, {}).get("다이얼%")
 mkt_missing = mkt is None

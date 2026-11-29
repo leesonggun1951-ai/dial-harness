@@ -23,7 +23,8 @@ if os.path.exists(hist):
     for r in rows:
         prev[r["티커"]] = r
 HEAD = ["날짜", "티커", "종가", "추세", "30주선_괴리%", "20일변동성%", "다이얼%", "비중한도%", "손절_닿음",
-        "심리온도", "심리온도_순위%", "VIX", "VIX_5일변화"]  # 261129 E26: 세 숫자 칸(SOXX 줄에만 적음)
+        "심리온도", "심리온도_순위%", "VIX", "VIX_5일변화",  # 261129 E26: 세 숫자 칸(SOXX 줄에만 적음)
+        "30주선_방향", "방향다이얼%"]  # 261130: 5번 시험(다이얼%·비중한도%는 그대로)
 if os.path.exists(hist):
     with open(hist, encoding="utf-8") as f:
         rr = list(csv.reader(f))
@@ -51,7 +52,8 @@ if data.get("상태") == "계산":
             w.writerow([r["종가일"], t, r["종가"], r["추세"], r["30주선_괴리%"], r["20일변동성%"],
                         r["다이얼%"], r["비중한도%"], r.get("병조", {}).get("손절_닿음", "")] +
                        ([("" if tn.get(k) is None else tn.get(k)) for k in ("심리온도", "심리온도_순위%", "VIX", "VIX_5일변화")]
-                        if t == "SOXX" else ["", "", "", ""]))
+                        if t == "SOXX" else ["", "", "", ""]) +
+                       [r.get("30주선_방향", ""), r.get("방향다이얼%", "")])
     if cuts:
         data["알림줄"] += " · 줄임 신호: " + ", ".join(cuts)
 q = subprocess.run([sys.executable, "paper.py"], capture_output=True, text=True)
@@ -63,6 +65,16 @@ import datetime as _dt
 if os.path.exists("docs/data.json"):
     s = json.load(open("docs/data.json", encoding="utf-8"))
     s["다이얼줄"] = data.get("알림줄", "")
+    # 261130 Mr.Red "진행": 30주선 방향 + 5번(방향 시험) 한 줄 — 아침 메모·스크리닝 보고서가 그대로 옮긴다.
+    try:
+        _res = data.get("결과", {})
+        _pp = json.load(open("paper.json", encoding="utf-8")).get("방식", {})
+        _m4 = _pp.get("추세×변동성(지금 다이얼)", {}); _m5 = next((v for k, v in _pp.items() if k.startswith("방향추세")), {})
+        _dirs = " · ".join(f"{t} {r['30주선_방향']}(방향다이얼 {r['방향다이얼%']}%)" for t, r in _res.items() if "30주선_방향" in r)
+        s["방향줄"] = (f"30주선 방향: {_dirs} | 가상 장부 4/17부터 4번 {_m4.get('누적%', 0):+.1f}%(최대낙폭 {_m4.get('최대낙폭%', 0):.1f}%)"
+                      f" · 5번 방향 시험 {_m5.get('누적%', 0):+.1f}%(최대낙폭 {_m5.get('최대낙폭%', 0):.1f}%) [시험, 비중은 다이얼이 정함]") if _dirs else ""
+    except Exception as e:
+        s["방향줄"] = f"30주선 방향: 확인 불가({type(e).__name__})"
     # 지금 상황 해석(Mr.Red 261124): 그날 숫자로 네 줄을 새로 짓는다. 실패해도 나머지는 돈다.
     try:
         import interp
