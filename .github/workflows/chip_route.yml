@@ -1,0 +1,25 @@
+name: chip_route
+# 칩 행선지 월간 수집(Mr.Red 261201, 시험 3개월). 대만 재정부 수출 발표(매달 9일 전후)와 상장사 월매출(10일까지) 뒤에 돈다.
+on:
+  schedule:
+    - cron: "37 21 10 * *"   # 한국 매달 11일 06:37
+    - cron: "37 21 12 * *"   # 한국 매달 13일 06:37(늦은 발표 다시 받기)
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  route:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install openpyxl
+      - run: python chip_route.py
+      - run: |
+          git config user.name "harness-bot"
+          git config user.email "harness-bot@users.noreply.github.com"
+          git add docs/chip_route.json chip_route_history.csv
+          git diff --cached --quiet || git commit -m "칩 행선지 $(date -u +%F)"
+          git pull --rebase
+          git push
