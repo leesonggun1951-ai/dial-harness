@@ -213,6 +213,12 @@ def main():
     def pct(x):
         return "확인 불가" if x is None else "%+.1f%%" % x
     srv = " · ".join("%s %s" % (v["이름"].split("(")[0], pct(v["작년대비%"])) for c, v in server.items() if c in SERVER)
+    if os.environ.get("CHIP_DEBUG") and month:
+        dbg = {}
+        for k, (n, b) in tabs.items():
+            wb = openpyxl.load_workbook(io.BytesIO(b), data_only=True)
+            dbg[k] = {ws.title: [[norm(x) for x in r] for r in ws.iter_rows(min_row=1, max_row=6, values_only=True)] for ws in wb.worksheets}
+        out["디버그"] = dbg
     out["줄"] = ("칩 행선지(시험) %s 수출 작년 대비: 아세안 %s(싱가포르 %s · 말레이시아 %s · 태국 %s · 인도네시아 %s · 베트남 %s) · 미국 %s · 중국·홍콩 %s | 서버 4사(%s) %s | 판정: %s — %s"
                 % (out["재정부_기준월"] or "?", pct(asean), pct(yoy("싱가포르")), pct(yoy("말레이시아")), pct(yoy("태국")), pct(yoy("인도네시아")),
                    pct(yoy("베트남")), pct(yoy("미국")), pct(yoy("중국·홍콩")),
