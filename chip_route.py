@@ -6,7 +6,7 @@
 import csv, io, json, os, datetime, urllib.request, urllib.parse
 import openpyxl
 
-VER = "chip_route@v261201a"
+VER = "chip_route@v261201b"
 UA = {"User-Agent": "Mozilla/5.0"}
 MOF = "https://service.mof.gov.tw/public/Data/statistic/trade/news/%s/%s"
 TWSE = "https://openapi.twse.com.tw/v1/opendata/t187ap05_L"
@@ -17,7 +17,7 @@ OUTSIDE = ["越南", "菲律賓", "印度"]                           # 규제 �
 KO = {"中國大陸與香港": "중국·홍콩", "美　國": "미국", "美國": "미국", "東　協": "아세안", "東協": "아세안", "東協10國": "아세안",
       "日　本": "일본", "日本": "일본", "歐　洲": "유럽", "歐洲": "유럽", "新加坡": "싱가포르", "馬來西亞": "말레이시아",
       "越南": "베트남", "泰國": "태국", "印尼": "인도네시아", "菲律賓": "필리핀", "印度": "인도", "南向18國": "신남향18국",
-      "韓　國": "한국", "韓國": "한국", "中　東": "중동", "中東": "중동"}
+      "韓　國": "한국", "韓國": "한국", "南韓": "한국", "南亞6國": "남아시아6국", "澳大利亞": "호주", "中　東": "중동", "中東": "중동"}
 
 
 def get(url):
@@ -54,7 +54,7 @@ def parse_table(b, month):
     for r in head:
         for c in range(1, width):
             v = norm(r[c] if c < len(r) else "")
-            if v and v not in ("金額", "占總出口", "年增率", "合計") and not v.startswith("占") and v not in names.values():
+            if v and v not in ("金額", "占總出口", "年增率", "合計") and not v.startswith(("占", "單位", "表")) and v not in names.values():
                 names[c] = v
     # 이름 칸마다 금액 칸·증가율 칸 찾기
     sub = {}
@@ -91,8 +91,10 @@ def parse_table(b, month):
     res = {}
     for nm, (a, y) in cols.items():
         cur, prv = months.get(m), months.get(m - 1)
-        res[nm] = {"금액": val(cur, a) if cur else None, "작년대비%": val(cur, y) if cur else None,
-                   "지난달금액": val(prv, a) if prv else None, "지난달작년대비%": val(prv, y) if prv else None}
+        a1, a0 = (val(cur, a) if cur else None), (val(prv, a) if prv else None)
+        res[nm] = {"금액": a1, "작년대비%": val(cur, y) if cur else None,
+                   "지난달금액": a0, "지난달작년대비%": val(prv, y) if prv else None,
+                   "전월대비%": round((a1 / a0 - 1) * 100, 1) if a1 and a0 else None}
     return title, res
 
 
@@ -176,52 +178,52 @@ def main():
         for r in sorted(rows, key=lambda r: (r["기준월"], r["구분"], r["항목"])):
             w.writerow(r)
 
-    # 4) 판정(시험): 공백 / 옮겨 감 / 우회로 / 변화 없음
-    def yoy(nm, key="작년대비%"):
+    # 4) 판정(시험, 0-1절 37번): 공백 / 옮겨 감 / 우회로 / 변화 없음
+    #    규제 4국(싱가포르·말레이시아·태국·인도네시아)과 규제 밖(베트남·필리핀·인도)은 금액의 전월 대비로 본다
+    #    (표13에서 태국·인도네시아·필리핀·인도는 증가율 칸이 없음). 서버 4사는 작년 대비 증가율이 지난달 기록보다
+    #    20%p 넘게 둔화했는지, 지난달 기록이 없으면 전월 대비 −10% 아래인지로 본다.
+    def amt(nm, key="금액"):
         return (trade.get(nm) or {}).get(key)
+    def group_mom(names):
+        a1 = sum(amt(n) or 0 for n in names); a0 = sum(amt(n, "지난달금액") or 0 for n in names)
+        return round((a1 / a0 - 1) * 100, 1) if a1 and a0 else None
+    restricted = group_mom([KO[n] for n in RESTRICTED])
+    outside = {KO[n]: (trade.get(KO[n]) or {}).get("전월대비%") for n in OUTSIDE}
+    shift_to = group_mom(["미국", "일본", "유럽"])
     prev_server = {}
     for r in rows:
         if r["구분"] == "서버":
             prev_server.setdefault(r["항목"], []).append((r["기준월"], r["작년대비%"]))
-    slowed = 0
-    have_prev = 0
+    weak, basis = 0, "전월 대비 −10% 아래(지난달 기록 없음)"
     for code, v in server.items():
         if code not in SERVER:
             continue
-        hist = sorted(prev_server.get("%s(%s)" % (v["이름"], code), []))
-        older = [h for h in hist if h[0] < v["기준월"]]
+        older = [h for h in sorted(prev_server.get("%s(%s)" % (v["이름"], code), [])) if h[0] < v["기준월"]]
         if older and older[-1][1] not in ("", None):
-            have_prev += 1
-            if float(v["작년대비%"]) < float(older[-1][1]) - 20:
-                slowed += 1
-    asean, asean_prev = yoy("아세안"), yoy("아세안", "지난달작년대비%")
-    restricted = [yoy(KO[n]) for n in RESTRICTED if yoy(KO[n]) is not None]
-    outside = {KO[n]: (yoy(KO[n]), yoy(KO[n], "지난달작년대비%")) for n in OUTSIDE if KO[n] in trade}
-    shifted_up = [nm for nm in ("미국", "일본", "중동", "유럽") if yoy(nm) is not None and (yoy(nm, "지난달작년대비%") is not None) and yoy(nm) > yoy(nm, "지난달작년대비%")]
-    if have_prev < 3:
-        verdict, why = "판정 보류", "서버 4사 작년 대비 증가율의 지난달 기록이 3곳 미만(기록 %d곳)" % have_prev
-    elif slowed >= 3 and asean is not None and asean < 0:
-        verdict, why = "공백", "서버 4사 중 %d곳 작년 대비 증가율이 지난달보다 20%%p 넘게 둔화 + 아세안 작년 대비 %.1f%%" % (slowed, asean)
-    elif any(o[0] is not None and o[1] is not None and o[0] > o[1] + 30 for o in outside.values()) and restricted and sum(restricted) / len(restricted) < (asean_prev or 0):
-        verdict, why = "우회로", "규제 밖 나라(%s) 작년 대비 증가율이 지난달보다 30%%p 넘게 뜀, 규제 4국은 둔화" % ", ".join(k for k, o in outside.items() if o[0] is not None and o[1] is not None and o[0] > o[1] + 30)
-    elif asean is not None and asean_prev is not None and asean < asean_prev - 20 and shifted_up and slowed < 3:
-        verdict, why = "옮겨 감", "아세안 둔화(%.1f%% → %.1f%%) · %s 증가율 상승 · 서버 4사 버팀" % (asean_prev, asean, "·".join(shifted_up))
+            basis = "작년 대비 증가율이 지난달보다 20%p 넘게 둔화"
+            weak += float(v["작년대비%"]) < float(older[-1][1]) - 20
+        else:
+            weak += v["전월대비%"] < -10
+    jumped = [k for k, m in outside.items() if m is not None and m > 30]
+    if restricted is None:
+        verdict, why = "판정 보류", "규제 4국 금액을 못 받음"
+    elif weak >= 3 and restricted < -10:
+        verdict, why = "공백", "규제 4국 전월 대비 %.1f%% + 서버 4사 중 %d곳 약함(%s)" % (restricted, weak, basis)
+    elif jumped and restricted < -10:
+        verdict, why = "우회로", "규제 4국 전월 대비 %.1f%%인데 규제 밖 %s 전월 대비 +30%% 넘게 뜀" % (restricted, "·".join(jumped))
+    elif restricted < -10 and shift_to is not None and shift_to > 0 and weak < 3:
+        verdict, why = "옮겨 감", "규제 4국 전월 대비 %.1f%% · 미국·일본·유럽 %+.1f%% · 서버 4사 버팀" % (restricted, shift_to)
     else:
-        verdict, why = "변화 없음", "세 판정 기준 어디에도 걸리지 않음"
-    out["판정"] = {"값": verdict, "이유": why, "시험": True, "다이얼": "바꾸지 않음(조언)"}
+        verdict, why = "변화 없음", "규제 4국 전월 대비 %+.1f%% — 판정 기준(−10%%) 밖" % restricted
+    out["판정"] = {"값": verdict, "이유": why, "시험": True, "다이얼": "바꾸지 않음(조언)",
+                 "규제4국_전월대비%": restricted, "규제밖_전월대비%": outside, "미국일본유럽_전월대비%": shift_to, "서버약함": weak}
 
     def pct(x):
         return "확인 불가" if x is None else "%+.1f%%" % x
     srv = " · ".join("%s %s" % (v["이름"].split("(")[0], pct(v["작년대비%"])) for c, v in server.items() if c in SERVER)
-    if os.environ.get("CHIP_DEBUG") and month:
-        dbg = {}
-        for k, (n, b) in tabs.items():
-            wb = openpyxl.load_workbook(io.BytesIO(b), data_only=True)
-            dbg[k] = {ws.title: [[norm(x) for x in r] for r in ws.iter_rows(min_row=1, max_row=6, values_only=True)] for ws in wb.worksheets}
-        out["디버그"] = dbg
-    out["줄"] = ("칩 행선지(시험) %s 수출 작년 대비: 아세안 %s(싱가포르 %s · 말레이시아 %s · 태국 %s · 인도네시아 %s · 베트남 %s) · 미국 %s · 중국·홍콩 %s | 서버 4사(%s) %s | 판정: %s — %s"
-                % (out["재정부_기준월"] or "?", pct(asean), pct(yoy("싱가포르")), pct(yoy("말레이시아")), pct(yoy("태국")), pct(yoy("인도네시아")),
-                   pct(yoy("베트남")), pct(yoy("미국")), pct(yoy("중국·홍콩")),
+    out["줄"] = ("칩 행선지(시험) %s 대만 수출 전월 대비: 규제 4국 %s · 규제 밖(베트남 %s · 필리핀 %s · 인도 %s) · 미국·일본·유럽 %s | 작년 대비: 아세안 %s · 미국 %s · 중국·홍콩 %s | 서버 4사(%s) 작년 대비 %s | 판정: %s — %s"
+                % (out["재정부_기준월"] or "?", pct(restricted), pct(outside.get("베트남")), pct(outside.get("필리핀")), pct(outside.get("인도")),
+                   pct(shift_to), pct(amt("아세안", "작년대비%")), pct(amt("미국", "작년대비%")), pct(amt("중국·홍콩", "작년대비%")),
                    next(iter(server.values()), {}).get("기준월", "?"), srv or "확인 불가", verdict, why))
     os.makedirs("docs", exist_ok=True)
     json.dump(out, open("docs/chip_route.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)

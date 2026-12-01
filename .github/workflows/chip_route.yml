@@ -16,7 +16,6 @@ jobs:
         with: { python-version: "3.12" }
       - run: pip install openpyxl
       - run: python chip_route.py
-        env: { CHIP_DEBUG: "${{ github.event_name == 'workflow_dispatch' && '1' || '' }}" }
       - run: |
           git config user.name "harness-bot"
           git config user.email "harness-bot@users.noreply.github.com"
