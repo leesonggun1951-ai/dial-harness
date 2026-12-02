@@ -10,11 +10,37 @@ def _ref():
     if (n.hour, n.minute) < (16, 15): d -= _d0.timedelta(days=1)
     while d.weekday() >= 5: d -= _d0.timedelta(days=1)
     return str(d)
+# 261202 Mr.Red "진행": 하이일드 신용 스프레드(FRED BAMLH0A0HYM2) — 아침 메모 소음판이 읽는다.
+# 실패하면 이유만 적고 지난 값으로 채우지 않는다. 최근 60일만 받고(가볍게) 세 번까지 다시 시도한다.
+def fetch_hy():
+    import urllib.request as _u, time as _t
+    cosd = (_d0.date.today() - _d0.timedelta(days=60)).isoformat()
+    url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id=BAMLH0A0HYM2&cosd={cosd}"
+    err = None
+    for k in range(3):
+        try:
+            _r = _u.urlopen(_u.Request(url, headers={"User-Agent": "Mozilla/5.0 dial-harness"}), timeout=60).read().decode()
+            _rows = [l.split(",") for l in _r.strip().splitlines()[1:]]
+            _rows = [(a, float(b)) for a, b in _rows if b not in (".", "")]
+            _a = _rows[-1]; _b = _rows[-6] if len(_rows) >= 6 else None
+            return {"상태": "ok", "날짜": _a[0], "값%": _a[1],
+                    "1주전날짜": _b[0] if _b else None, "1주전값%": _b[1] if _b else None,
+                    "줄": f"HY 스프레드 {_a[1]:.2f}%({_a[0]}" + (f", 1주 전 {_b[1]:.2f}% 대비 {(_a[1]-_b[1])*100:+.0f}bp)" if _b else ")") + " · FRED BAMLH0A0HYM2"}
+        except Exception as e:
+            err = e; _t.sleep(20)
+    return {"상태": f"실패({type(err).__name__}: {str(err)[:80]})"}
 if os.environ.get("FORCE") != "1" and os.path.exists("dial.json"):
     try:
         _old = json.load(open("dial.json", encoding="utf-8"))
         if _old.get("상태") == "계산" and all(r.get("종가일") == _ref() for r in _old.get("결과", {}).values()):
-            print(f"건너뜀: {_ref()} 값이 이미 있음"); sys.exit(0)
+            print(f"건너뜀: {_ref()} 값이 이미 있음")
+            # HY 스프레드만 아직 못 받았으면 다시 받아 본다(07:37·08:07 실행)
+            if os.path.exists("docs/data.json"):
+                _s = json.load(open("docs/data.json", encoding="utf-8"))
+                if (_s.get("HY스프레드") or {}).get("상태") != "ok":
+                    _s["HY스프레드"] = fetch_hy(); print(_s["HY스프레드"])
+                    json.dump(_s, open("docs/data.json", "w", encoding="utf-8"), ensure_ascii=False)
+            sys.exit(0)
     except Exception:
         pass
 cmd = [sys.executable, "dial_core.py"]
@@ -114,19 +140,7 @@ if os.path.exists("docs/data.json"):
         s["구간"] = segment.build(("SPY", "SOXX"))
     except Exception as e:
         s["구간"] = {"오류": type(e).__name__}
-    # 261202 Mr.Red "진행": 하이일드 신용 스프레드(FRED BAMLH0A0HYM2) — 아침 메모 소음판이 읽는다. 실패하면 이유만 적고 지난 값으로 채우지 않는다.
-    try:
-        import urllib.request as _u
-        _r = _u.urlopen(_u.Request("https://fred.stlouisfed.org/graph/fredgraph.csv?id=BAMLH0A0HYM2",
-                                   headers={"User-Agent": "Mozilla/5.0 dial-harness"}), timeout=30).read().decode()
-        _rows = [l.split(",") for l in _r.strip().splitlines()[1:]]
-        _rows = [(a, float(b)) for a, b in _rows if b not in (".", "")]
-        _a = _rows[-1]; _b = _rows[-6] if len(_rows) >= 6 else None
-        s["HY스프레드"] = {"상태": "ok", "날짜": _a[0], "값%": _a[1],
-                          "1주전날짜": _b[0] if _b else None, "1주전값%": _b[1] if _b else None,
-                          "줄": f"HY 스프레드 {_a[1]:.2f}%({_a[0]}" + (f", 1주 전 {_b[1]:.2f}% 대비 {(_a[1]-_b[1])*100:+.0f}bp)" if _b else ")") + " · FRED BAMLH0A0HYM2"}
-    except Exception as e:
-        s["HY스프레드"] = {"상태": f"실패({type(e).__name__}: {str(e)[:80]})"}
+    s["HY스프레드"] = fetch_hy()
     s["갱신"] = _dt.datetime.now(_dt.timezone(_dt.timedelta(hours=9))).strftime("%Y-%m-%d %H:%M (한국)")
     json.dump(s, open("docs/data.json", "w", encoding="utf-8"), ensure_ascii=False)
 print(data["알림줄"]); print(data["장부"])
