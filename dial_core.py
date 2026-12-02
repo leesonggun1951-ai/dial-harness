@@ -1,4 +1,4 @@
-# 다이얼 계산.py  v261129a  (조정 운영 체계 0절 44·50번, 평시서·병조 담당 · 하네스 dial_core.py와 드라이브 "다이얼 계산.py"는 같은 파일)
+# 다이얼 계산.py  v261202a(방금 끝난 거래일 = 미국 동부 16:15 기준)  (조정 운영 체계 0절 44·50번, 평시서·병조 담당 · 하네스 dial_core.py와 드라이브 "다이얼 계산.py"는 같은 파일)
 # 쓰는 법: python3 "다이얼 계산.py" [추가 티커 ...] [--pos 보유.json] [--force]
 #   - 기본 대상: SPY(시장 브레이크, Mr.Red 261124), SOXX(반도체). 추가 티커는 뒤에 적는다(261127 Mr.Red: 개별주 안 함, MU 뺌).
 #   - 세 숫자(Mr.Red 261127): 심리온도 = SOXX 거래량 최근 5일 평균 ÷ 직전 20일 평균, 4년 중 순위(상위 %) / VIX = ^VIX 종가와 5거래일 변화.
@@ -15,7 +15,7 @@ import sys, os, time, json, datetime as dt
 import numpy as np, pandas as pd, yfinance as yf
 from zoneinfo import ZoneInfo
 
-VER = "v261130a"
+VER = "v261202a"
 TARGET_VOL, SMA_WEEKS, VOL_DAYS = 0.30, 30, 20
 STOP, RISK = 0.075, 0.015
 
@@ -52,8 +52,18 @@ def load():
 
 raw = load()
 last_bar = raw.dropna(how="all").index[-1].date()
-et_today = dt.datetime.now(ZoneInfo("America/New_York")).date()
-# 한국 아침(미국 전날 저녁)에 돌면 et_today = 방금 끝난 미국 거래일. 그날 봉이 없으면 휴장.
+# 261202 Mr.Red "진행": 방금 끝난 미국 거래일 = 미국 동부 16:15 전이면 전 평일, 뒤면 오늘(평일).
+# (12/1 깃허브 실행이 한국 19:15 = 미국 장 열리기 전에 돌아 '미국 휴장(12/1)'으로 잘못 적은 것을 막음.)
+# 그날 봉이 없으면 휴장(추수감사절 등).
+def ref_day(now=None):
+    now = now or dt.datetime.now(ZoneInfo("America/New_York"))
+    d = now.date()
+    if (now.hour, now.minute) < (16, 15):
+        d -= dt.timedelta(days=1)
+    while d.weekday() >= 5:
+        d -= dt.timedelta(days=1)
+    return d
+et_today = ref_day()
 open_yesterday = (last_bar == et_today)
 # 261129 G37 ②: 깃허브 자동 실행에서 방금 끝난 거래일 종가가 아직 없으면 5분 뒤 한 번 더 받는다(야후가 늦게 들어오는 날).
 if not open_yesterday and not force and os.environ.get("GITHUB_ACTIONS") == "true":

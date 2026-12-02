@@ -2,6 +2,11 @@ name: dial
 on:
   schedule:
     - cron: "37 21 * * 1-5"   # 한국 화~토 06:37 (261129: 정각 몰림 피함, 늦으면 dial_core가 5분 뒤 한 번 더 받음)
+    - cron: "37 22 * * 1-5"   # 한국 07:37 다시(261202: 깃허브 예약이 늦거나 빠지는 날 대비, 이미 값이 있으면 run.py가 건너뜀)
+    - cron: "7 23 * * 1-5"    # 한국 08:07 다시
+  push:
+    branches: [main]
+    paths: ["dial_core.py", "run.py", ".github/workflows/dial.yml"]   # 261202: 코드를 고친 날 바로 시험
   workflow_dispatch:
     inputs:
       force:
@@ -24,4 +29,5 @@ jobs:
           git config user.email "harness-bot@users.noreply.github.com"
           git add -A
           git diff --cached --quiet || git commit -m "다이얼 $(date -u +%F)"
+          git pull --rebase || true
           git push

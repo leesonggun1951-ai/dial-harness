@@ -2,6 +2,21 @@
 # dial_core.py(다이얼 계산 원본)를 돌려 결과를 dial.json에 쓰고, dial_history.csv에 하루 한 줄 쌓는다.
 # 비중 한도가 직전 기록보다 20%p 넘게 떨어지면 "줄임" 표시(늘림은 금요일 종가 뒤에만).
 import subprocess, json, csv, os, sys
+# 261202 Mr.Red "진행": 하루 세 번(06:37·07:37·08:07 한국) 돌므로, 방금 끝난 거래일 값이 이미 있으면 건너뛴다.
+import datetime as _d0
+from zoneinfo import ZoneInfo as _Z
+def _ref():
+    n = _d0.datetime.now(_Z("America/New_York")); d = n.date()
+    if (n.hour, n.minute) < (16, 15): d -= _d0.timedelta(days=1)
+    while d.weekday() >= 5: d -= _d0.timedelta(days=1)
+    return str(d)
+if os.environ.get("FORCE") != "1" and os.path.exists("dial.json"):
+    try:
+        _old = json.load(open("dial.json", encoding="utf-8"))
+        if _old.get("상태") == "계산" and all(r.get("종가일") == _ref() for r in _old.get("결과", {}).values()):
+            print(f"건너뜀: {_ref()} 값이 이미 있음"); sys.exit(0)
+    except Exception:
+        pass
 cmd = [sys.executable, "dial_core.py"]
 if os.path.exists("holdings.json"):
     cmd += ["--pos", "holdings.json"]
@@ -99,6 +114,19 @@ if os.path.exists("docs/data.json"):
         s["구간"] = segment.build(("SPY", "SOXX"))
     except Exception as e:
         s["구간"] = {"오류": type(e).__name__}
+    # 261202 Mr.Red "진행": 하이일드 신용 스프레드(FRED BAMLH0A0HYM2) — 아침 메모 소음판이 읽는다. 실패하면 이유만 적고 지난 값으로 채우지 않는다.
+    try:
+        import urllib.request as _u
+        _r = _u.urlopen(_u.Request("https://fred.stlouisfed.org/graph/fredgraph.csv?id=BAMLH0A0HYM2",
+                                   headers={"User-Agent": "Mozilla/5.0 dial-harness"}), timeout=30).read().decode()
+        _rows = [l.split(",") for l in _r.strip().splitlines()[1:]]
+        _rows = [(a, float(b)) for a, b in _rows if b not in (".", "")]
+        _a = _rows[-1]; _b = _rows[-6] if len(_rows) >= 6 else None
+        s["HY스프레드"] = {"상태": "ok", "날짜": _a[0], "값%": _a[1],
+                          "1주전날짜": _b[0] if _b else None, "1주전값%": _b[1] if _b else None,
+                          "줄": f"HY 스프레드 {_a[1]:.2f}%({_a[0]}" + (f", 1주 전 {_b[1]:.2f}% 대비 {(_a[1]-_b[1])*100:+.0f}bp)" if _b else ")") + " · FRED BAMLH0A0HYM2"}
+    except Exception as e:
+        s["HY스프레드"] = {"상태": f"실패({type(e).__name__}: {str(e)[:80]})"}
     s["갱신"] = _dt.datetime.now(_dt.timezone(_dt.timedelta(hours=9))).strftime("%Y-%m-%d %H:%M (한국)")
     json.dump(s, open("docs/data.json", "w", encoding="utf-8"), ensure_ascii=False)
 print(data["알림줄"]); print(data["장부"])
