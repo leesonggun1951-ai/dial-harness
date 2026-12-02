@@ -11,15 +11,15 @@ def _ref():
     while d.weekday() >= 5: d -= _d0.timedelta(days=1)
     return str(d)
 # 261202 Mr.Red "진행": 하이일드 신용 스프레드(FRED BAMLH0A0HYM2) — 아침 메모 소음판이 읽는다.
-# 실패하면 이유만 적고 지난 값으로 채우지 않는다. 최근 60일만 받고(가볍게) 세 번까지 다시 시도한다.
+# 실패하면 이유만 적고 지난 값으로 채우지 않는다. 최근 60일만 받는다. 261202 시험: 깃허브에서 FRED가 시간 초과(두 번)라 한 번만 20초 시도하고, 아침 1·2회차가 앱 브라우저로 대신 읽는다.
 def fetch_hy():
     import urllib.request as _u, time as _t
     cosd = (_d0.date.today() - _d0.timedelta(days=60)).isoformat()
     url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id=BAMLH0A0HYM2&cosd={cosd}"
     err = None
-    for k in range(3):
+    for k in range(1):
         try:
-            _r = _u.urlopen(_u.Request(url, headers={"User-Agent": "Mozilla/5.0 dial-harness"}), timeout=60).read().decode()
+            _r = _u.urlopen(_u.Request(url, headers={"User-Agent": "Mozilla/5.0 dial-harness"}), timeout=20).read().decode()
             _rows = [l.split(",") for l in _r.strip().splitlines()[1:]]
             _rows = [(a, float(b)) for a, b in _rows if b not in (".", "")]
             _a = _rows[-1]; _b = _rows[-6] if len(_rows) >= 6 else None
@@ -27,7 +27,7 @@ def fetch_hy():
                     "1주전날짜": _b[0] if _b else None, "1주전값%": _b[1] if _b else None,
                     "줄": f"HY 스프레드 {_a[1]:.2f}%({_a[0]}" + (f", 1주 전 {_b[1]:.2f}% 대비 {(_a[1]-_b[1])*100:+.0f}bp)" if _b else ")") + " · FRED BAMLH0A0HYM2"}
         except Exception as e:
-            err = e; _t.sleep(20)
+            err = e
     return {"상태": f"실패({type(err).__name__}: {str(err)[:80]})"}
 if os.environ.get("FORCE") != "1" and os.path.exists("dial.json"):
     try:
