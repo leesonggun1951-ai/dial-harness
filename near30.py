@@ -13,7 +13,7 @@
 import datetime as dt, time
 import pandas as pd, yfinance as yf
 
-VER = "near30 v261215f"
+VER = "near30 v261215g"
 NEAR, CASH, DROP, PRE_DROP = 0.03, 0.20, 0.15, 0.12  # 261215 Mr.Red 확정: 3배·3%·고점 −15% 현금 투입
 # 물가 금리인상기(연준 성명 기준). 끝나면 끝 날짜를 적는다(지금 ③ 진행 중).
 HIKES = [("2022-03-17", "2023-07-26"), ("2026-09-17", None)]
@@ -205,6 +205,34 @@ def one(px, cash_on):
             "현금투입선": round(hi * (1 - DROP), 2), "모델": pos, "알람": alarms}
 
 
+
+def _n(x):
+    return f"{x:,.0f}" if x >= 1000 else f"{x:,.1f}"
+
+
+def _plain(name, r, cash_on):
+    """한 지수를 사람이 읽는 한 줄로(Mr.Red 261215)."""
+    g, dd = r["30주선_괴리%"], r["고점대비%"]
+    where = f"30주 평균선보다 {abs(g):.1f}% {'아래' if g < 0 else '위'}, 최고점보다 {abs(dd):.1f}% 빠짐"
+    m = r["모델"]
+    if "레버리지" in m:
+        hold = "3배 레버리지 구간"
+    else:
+        hold = "1배(레버리지 없이)로 버티는 구간"
+    if m.startswith("현금 20%"):
+        hold += ", 현금 20%는 아직 남겨 둠"
+    t = f"{name}: {where} → {hold}."
+    if "레버리지" not in m:
+        t += f" {_n(r['레버투입선'])}까지 오르면 3배로 바꿀 자리."
+    if cash_on:
+        if r.get("현금투입됨"):
+            t += " 남겨 둔 현금은 고점 −15%를 지나 이미 넣은 것으로 계산."
+        else:
+            t += f" {_n(r['현금투입선'])}(고점 −15%)까지 빠지면 남겨 둔 현금 투입."
+    if r.get("알람"):
+        t += " 알림: " + "; ".join(r["알람"])
+    return t
+
 def build():
     out = {"버전": VER, "규칙": "30주 근접 3%·현금 20%(인상기·채권금리 경고)·고점 −15% 투입", "대상": {}}
     try:
@@ -231,16 +259,27 @@ def build():
         try:
             r = one(_close(t), cash_on)
             out["대상"][t] = r
-            lines.append(f"{name} 30주선 대비 {r['30주선_괴리%']:+.1f}%·고점 대비 {r['고점대비%']:.1f}% → {r['모델']}"
-                         f" (레버 투입선 {r['레버투입선']:,} · 현금 투입선 {r['현금투입선']:,})")
+            lines.append(_plain(name, r, cash_on))
         except Exception as e:
             out["대상"][t] = {"오류": type(e).__name__}
             lines.append(f"{name} 확인 불가({type(e).__name__})")
-    cond = ("인상기" if hike else "") + (" · 채권금리 경고" if bw.get("경고") else "")
-    out["줄"] = "30주 근접(시험): " + " | ".join(lines) + f" | 현금 20% 조건: {'켜짐(' + cond.strip(' ·') + ')' if cash_on else '꺼짐'}"
-    liq = ("10년물 경고 켜짐" if bw.get("경고") else "10년물 경고 꺼짐") + (
-        f" · 순유동성 {nl['순유동성_십억달러']:,}십억$(4주 {nl['변화']:+,}) " if nl.get("상태") == "ok" else " · 순유동성 확인 불가 ")
-    out["줄"] += f" | 금리 경고: {liq.strip()}" + (" → ■ 자산 핵심 경고" if core else "")
+    # Mr.Red 261215 "내가 기계냐 뭔말인지 알아먹게": 기호 나열 대신 사람 말로, 지수마다 한 줄
+    common = []
+    if cash_on:
+        why = "금리 인상기" if hike else ""
+        if bw.get("경고"):
+            why += (" · " if why else "") + "10년물 금리 경고"
+        common.append(f"공통: 지금은 {why}라서 현금 20%를 남겨 두는 규칙이 켜져 있습니다.")
+    else:
+        common.append("공통: 현금 20%를 남겨 둘 조건(인상기·10년물 경고)이 없습니다.")
+    common.append("10년물 금리 경고: " + ("켜짐(30주 평균 위이고 4주 전보다 높음)" if bw.get("경고") else "없음"))
+    if nl.get("상태") == "ok":
+        common.append(f"순유동성(참고): 4주 전보다 {'줄었음' if nl.get('줄어듦') else '늘었음'}")
+    else:
+        common.append("순유동성(참고): 자료를 못 받음")
+    if core:
+        common.insert(0, "■ 자산 핵심 경고: 금리 경고에 순유동성까지 줄었습니다.")
+    out["줄"] = "\n".join(lines + common)
     al = []
     if core:
         al.append("■ 자산 핵심 경고: 10년물이 30주 평균 위에서 오르고 순유동성도 4주 전보다 줄어듦")
