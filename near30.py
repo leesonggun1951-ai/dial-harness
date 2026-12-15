@@ -12,11 +12,11 @@
 import datetime as dt, time
 import pandas as pd, yfinance as yf
 
-VER = "near30 v261215a"
+VER = "near30 v261215b"
 NEAR, CASH, DROP, PRE_DROP = 0.03, 0.20, 0.15, 0.12
 # 물가 금리인상기(연준 성명 기준). 끝나면 끝 날짜를 적는다(지금 ③ 진행 중).
 HIKES = [("2022-03-17", "2023-07-26"), ("2026-09-17", None)]
-TARGETS = {"SOXX": "SOXX", "QQQ": "나스닥100(QQQ)", "SPY": "S&P500(SPY)"}
+TARGETS = {"^NDX": "나스닥100", "^DJI": "다우", "SOXX": "SOXX"}  # 261215 Mr.Red "나스닥100·다우·SOXX 3개로 바꿔" (백테스트한 지수와 맞춤)
 YIELD = "^TNX"  # 10년물 금리(CBOE, 깃허브에서 FRED가 자주 시간 초과라 야후로 받음)
 
 
