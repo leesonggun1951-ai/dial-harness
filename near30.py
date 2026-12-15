@@ -13,7 +13,7 @@
 import datetime as dt, time
 import pandas as pd, yfinance as yf
 
-VER = "near30 v261215e"
+VER = "near30 v261215f"
 NEAR, CASH, DROP, PRE_DROP = 0.03, 0.20, 0.15, 0.12  # 261215 Mr.Red 확정: 3배·3%·고점 −15% 현금 투입
 # 물가 금리인상기(연준 성명 기준). 끝나면 끝 날짜를 적는다(지금 ③ 진행 중).
 HIKES = [("2022-03-17", "2023-07-26"), ("2026-09-17", None)]
@@ -81,6 +81,28 @@ def _fred(sid, days=400, tries=1, wait=20):
     raise err or ValueError("자료 없음")
 
 
+def _walcl_h41():
+    """연준 총자산(백만 달러, 수요일 잔액)을 연준 H.4.1 발표문(목요일)에서 읽는다. FRED가 막힐 때 쓴다."""
+    import urllib.request as u, re
+    out = {}
+    d = dt.date.today()
+    thursdays = [d - dt.timedelta(days=(d.weekday() - 3) % 7 + 7 * k) for k in range(7)]
+    for th in thursdays:
+        url = f"https://www.federalreserve.gov/releases/h41/{th.strftime('%Y%m%d')}/h41.htm"
+        try:
+            h = u.urlopen(u.Request(url, headers={"User-Agent": "Mozilla/5.0 dial-harness"}), timeout=30).read().decode("utf-8", "ignore")
+        except Exception:
+            continue
+        txt = re.sub(r"<[^>]+>", " ", h)
+        txt = re.sub(r"&nbsp;|\s+", " ", txt)
+        m = re.search(r"Total assets\s*(?:\(\d+\))?\s*([\d,]{7,})", txt)
+        if m:
+            out[pd.Timestamp(th - dt.timedelta(days=1))] = float(m.group(1).replace(",", ""))
+    if len(out) < 5:
+        raise ValueError(f"H.4.1 {len(out)}주만 읽음")
+    return pd.Series(out).sort_index()
+
+
 def _json(url):
     import urllib.request as u, json as j
     return j.loads(u.urlopen(u.Request(url, headers={"User-Agent": "Mozilla/5.0 dial-harness"}), timeout=45).read().decode())
@@ -116,7 +138,10 @@ def _rrp():
 def net_liquidity():
     """순유동성(십억 달러) = (연준 총자산 WALCL − 재무부 계좌 WTREGEN) ÷ 1000 − 역레포 RRPONTSYD.
     금요일 기준으로 4주 전보다 줄었으면 "줄어듦"(Mr.Red 261215: 참고 숫자, 10년물과 둘 다 걸리면 자산 핵심 경고)."""
-    w = _fred("WALCL")
+    try:
+        w, ws = _fred("WALCL"), "FRED"
+    except Exception:
+        w, ws = _walcl_h41(), "연준 H.4.1"
     (g, gs), (r, rs) = _tga(), _rrp()
     idx = pd.date_range(min(w.index.min(), g.index.min(), r.index.min()), dt.date.today(), freq="D")
     f = lambda s: s.reindex(idx).ffill()
@@ -125,7 +150,7 @@ def net_liquidity():
     fri = fri[fri.index <= pd.Timestamp(dt.date.today())]
     a, b = float(fri.iloc[-1]), float(fri.iloc[-5])
     return {"상태": "ok", "기준일": str(fri.index[-1].date()), "순유동성_십억달러": round(a, 1),
-            "4주전": round(b, 1), "변화": round(a - b, 1), "줄어듦": a < b, "출처": f"총자산 FRED · TGA {gs} · 역레포 {rs}"}
+            "4주전": round(b, 1), "변화": round(a - b, 1), "줄어듦": a < b, "출처": f"총자산 {ws} · TGA {gs} · 역레포 {rs}"}
 
 
 def bond_warning(y):
