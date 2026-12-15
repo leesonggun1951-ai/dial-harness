@@ -13,7 +13,7 @@
 import datetime as dt, time
 import pandas as pd, yfinance as yf
 
-VER = "near30 v261215g"
+VER = "near30 v261215h"
 NEAR, CASH, DROP, PRE_DROP = 0.03, 0.20, 0.15, 0.12  # 261215 Mr.Red 확정: 3배·3%·고점 −15% 현금 투입
 # 물가 금리인상기(연준 성명 기준). 끝나면 끝 날짜를 적는다(지금 ③ 진행 중).
 HIKES = [("2022-03-17", "2023-07-26"), ("2026-09-17", None)]
@@ -212,8 +212,10 @@ def _n(x):
 
 def _plain(name, r, cash_on):
     """한 지수를 사람이 읽는 한 줄로(Mr.Red 261215)."""
-    g, dd = r["30주선_괴리%"], r["고점대비%"]
-    where = f"30주 평균선보다 {abs(g):.1f}% {'아래' if g < 0 else '위'}, 최고점보다 {abs(dd):.1f}% 빠짐"
+    g, dd = r["오늘_괴리%"], r["고점대비%"]
+    where = (f"지금 {_n(r['종가'])}({r['종가일'][5:].replace('-', '/')} 종가). "
+             f"30주 평균선 {_n(r['30주선'])}보다 {abs(g):.1f}% {'아래' if g < 0 else '위'}, "
+             f"최고점 {_n(r['고점'])}보다 {abs(dd):.1f}% 아래")
     m = r["모델"]
     if "레버리지" in m:
         hold = "3배 레버리지 구간"
@@ -272,6 +274,7 @@ def build():
         common.append(f"공통: 지금은 {why}라서 현금 20%를 남겨 두는 규칙이 켜져 있습니다.")
     else:
         common.append("공통: 현금 20%를 남겨 둘 조건(인상기·10년물 경고)이 없습니다.")
+    common.append("1배·3배 판정은 금요일 종가로 정합니다.")
     common.append("10년물 금리 경고: " + ("켜짐(30주 평균 위이고 4주 전보다 높음)" if bw.get("경고") else "없음"))
     if nl.get("상태") == "ok":
         common.append(f"순유동성(참고): 4주 전보다 {'줄었음' if nl.get('줄어듦') else '늘었음'}")
