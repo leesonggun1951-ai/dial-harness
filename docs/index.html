@@ -56,6 +56,7 @@
   <div class="box">
     <div class="meta">오늘 다이얼 (장기 이평선 + 흔들림)</div>
     <div class="dial" id="dial">-</div>
+    <div class="dial" id="near" style="font-size:.9em;opacity:.85">-</div>
     <div class="meta" id="three" style="margin-top:6px">-</div>
   </div>
 
@@ -124,6 +125,7 @@ fetch("data.json?t=" + Date.now()).then(r => r.json()).then(s => {
     `기준 ${s["기준일"]} · 마지막 종가 ${s["마지막_종가일"]} · 갱신 ${s["갱신"] || "-"} · 배분 ` +
     Object.entries(s["배분%"]).map(([t, v]) => `${t} ${v}%`).join(" · ");
   document.getElementById("dial").textContent = s["다이얼줄"] || "-";
+  document.getElementById("near").textContent = s["근접줄"] || "";
   (function(){ const t = s["세숫자"] || {}; const f = (v, d) => v == null ? "확인 불가" : v.toFixed(d);
     document.getElementById("three").textContent = `심리온도 SOXX ${f(t["심리온도"], 2)}` +
       (t["심리온도_순위%"] != null ? ` (4년 중 상위 ${t["심리온도_순위%"]}%)` : "") +

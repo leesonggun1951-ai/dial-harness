@@ -1,0 +1,115 @@
+# near30.py — 30주선 근접 레버리지 신호(시험, Mr.Red 261215 "더 좋은 방식이 있으면 업데이트")
+# 근거: 10년 백테스트(2016-12~2026-12, 드라이브 "4) ai/클로드 규칙/30주 근접 레버리지 백테스트 데이터 261215.md")
+#   3번 규칙 3% 근접: 나스닥100 2배 $141,332(−40.5%)·3배 $330,760(−47.3%), SOXX 2배 $294,208(−60.9%)·3배 $556,525(−75.2%),
+#   그냥 보유 나스닥100 $52,604(−35.6%)·SOXX $94,286(−46.2%). 레버리지 ETF 보수·차입 비용 미반영.
+# 규칙(주 마지막 종가로 정하고 다음 주 적용):
+#   1) 30주선 아래에서 3% 안으로 가까워지면 레버리지(2~3배), 위에서 3% 안으로 내려오면 보통주(1배).
+#      3%보다 멀리 위 = 레버리지, 멀리 아래 = 보통주.
+#   2) 물가 금리인상기 또는 채권금리 경고(10년물이 30주 평균 위이고 4주 전보다 높음) 중이면 현금 20%.
+#   3) 고점 대비 15% 이상 하락하면 현금 20% 투입, 새 고점이면 다시 현금 20%.
+# 표시·알람용 시험값이다. 다이얼%·비중한도%는 바꾸지 않는다(비중 규칙은 Mr.Red가 정함).
+# 실패하면 이유만 적고 지난 값으로 채우지 않는다.
+import datetime as dt
+import pandas as pd, yfinance as yf
+
+VER = "near30 v261215a"
+NEAR, CASH, DROP, PRE_DROP = 0.03, 0.20, 0.15, 0.12
+# 물가 금리인상기(연준 성명 기준). 끝나면 끝 날짜를 적는다(지금 ③ 진행 중).
+HIKES = [("2022-03-17", "2023-07-26"), ("2026-09-17", None)]
+TARGETS = {"SOXX": "SOXX", "QQQ": "나스닥100(QQQ)", "SPY": "S&P500(SPY)"}
+YIELD = "^TNX"  # 10년물 금리(CBOE, 깃허브에서 FRED가 자주 시간 초과라 야후로 받음)
+
+
+def in_hike(d):
+    d = str(d)
+    return any(a <= d and (b is None or d <= b) for a, b in HIKES)
+
+
+def _close(t):
+    h = yf.Ticker(t).history(period="3y", auto_adjust=True)["Close"].dropna()
+    h.index = h.index.tz_localize(None)
+    return h
+
+
+def bond_warning(y):
+    """10년물이 30주 평균 위이고 4주 전보다 높은가(마지막으로 끝난 금요일 기준)."""
+    wk = y.resample("W-FRI").last().dropna()
+    wk = wk[wk.index <= y.index[-1]]
+    sma = wk.rolling(30).mean()
+    last = wk.index[-1]
+    v, s, v4 = float(wk.iloc[-1]), float(sma.iloc[-1]), float(wk.iloc[-5])
+    on = v > s and v > v4
+    return {"상태": "ok", "기준일": str(last.date()), "10년물%": round(v / 10 if v > 20 else v, 2),
+            "30주평균%": round(s / 10 if s > 20 else s, 2), "4주전%": round(v4 / 10 if v4 > 20 else v4, 2), "경고": on}
+
+
+def one(px, cash_on):
+    wk = px.resample("W-FRI").last()
+    wk = wk[wk.index <= px.index[-1]]
+    sma = wk.rolling(30).mean()
+    lf = wk.index[-1]
+    wc, ws = float(wk.iloc[-1]), float(sma.iloc[-1])
+    gap = wc / ws - 1
+    if gap >= 0:
+        base = "보통주(1배)" if gap <= NEAR else "레버리지(2~3배)"
+    else:
+        base = "레버리지(2~3배)" if gap >= -NEAR else "보통주(1배)"
+    # 고점 대비와 현금 투입 상태(새 고점이면 다시 현금 20%)
+    hi, dep = 0.0, False
+    for c in px.values:
+        if c > hi:
+            hi, dep = float(c), False
+        if c <= hi * (1 - DROP):
+            dep = True
+    last = float(px.iloc[-1])
+    dd = last / hi - 1
+    cash = cash_on and not dep
+    pos = ("현금 20% + " + base + " 80%") if cash else base
+    g_today = last / ws - 1
+    alarms = []
+    if -NEAR <= g_today < 0:
+        alarms.append("매수 재촉: 30주선 아래 3% 안(레버리지 투입 구간, 금요일 종가로 확정)")
+    if 0 <= g_today <= NEAR and gap > NEAR:
+        alarms.append("매도 경고: 30주선 위 3% 안으로 내려옴(보통주로 줄일 구간, 금요일 종가로 확정)")
+    if g_today < 0 <= gap:
+        alarms.append("위험: 30주선 아래로 내려옴")
+    if cash_on and not dep and dd <= -PRE_DROP:
+        alarms.append(f"현금 투입 예고: 고점 대비 {dd*100:.1f}% (−15%에서 투입)")
+    return {"기준일": str(lf.date()), "주봉종가": round(wc, 2), "30주선": round(ws, 2), "30주선_괴리%": round(gap * 100, 1),
+            "종가": round(last, 2), "종가일": str(px.index[-1].date()), "오늘_괴리%": round(g_today * 100, 1),
+            "고점": round(hi, 2), "고점대비%": round(dd * 100, 1), "현금투입됨": dep,
+            "레버투입선": round(ws * (1 - NEAR), 2), "보통주전환선": round(ws * (1 + NEAR), 2),
+            "현금투입선": round(hi * (1 - DROP), 2), "모델": pos, "알람": alarms}
+
+
+def build():
+    out = {"버전": VER, "규칙": "30주 근접 3%·현금 20%(인상기·채권금리 경고)·고점 −15% 투입", "대상": {}}
+    try:
+        bw = bond_warning(_close(YIELD))
+    except Exception as e:
+        bw = {"상태": f"실패({type(e).__name__})", "경고": None}
+    today = dt.date.today()
+    hike = in_hike(today)
+    out["채권금리경고"], out["인상기"] = bw, hike
+    cash_on = hike or bool(bw.get("경고"))
+    out["현금20%조건"] = cash_on
+    lines = []
+    for t, name in TARGETS.items():
+        try:
+            r = one(_close(t), cash_on)
+            out["대상"][t] = r
+            lines.append(f"{name} 30주선 대비 {r['30주선_괴리%']:+.1f}%·고점 대비 {r['고점대비%']:.1f}% → {r['모델']}"
+                         f" (레버 투입선 {r['레버투입선']:,} · 현금 투입선 {r['현금투입선']:,})")
+        except Exception as e:
+            out["대상"][t] = {"오류": type(e).__name__}
+            lines.append(f"{name} 확인 불가({type(e).__name__})")
+    cond = ("인상기" if hike else "") + (" · 채권금리 경고" if bw.get("경고") else "")
+    out["줄"] = "30주 근접(시험): " + " | ".join(lines) + f" | 현금 20% 조건: {'켜짐(' + cond.strip(' ·') + ')' if cash_on else '꺼짐'}"
+    al = [f"{TARGETS[t]} {a}" for t, r in out["대상"].items() for a in r.get("알람", [])]
+    out["알람"] = al
+    return out
+
+
+if __name__ == "__main__":
+    import json
+    print(json.dumps(build(), ensure_ascii=False, indent=1))

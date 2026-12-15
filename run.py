@@ -100,6 +100,15 @@ if data.get("상태") == "계산":
 q = subprocess.run([sys.executable, "paper.py"], capture_output=True, text=True)
 pl = next((l for l in q.stdout.splitlines() if l.startswith("장부: ")), None)
 data["장부"] = pl or "장부: 계산 실패"
+# 261215 Mr.Red "더 좋은 방식이 있으면 업데이트": 30주 근접 레버리지 신호(시험) — 알람은 알림줄 뒤에 붙인다. 실패해도 나머지는 돈다.
+try:
+    import near30
+    _near = near30.build()
+except Exception as e:
+    _near = {"줄": f"30주 근접(시험): 확인 불가({type(e).__name__})", "알람": []}
+data["근접"] = _near
+if _near.get("알람"):
+    data["알림줄"] += " · 근접 알람: " + "; ".join(_near["알람"])
 json.dump(data, open("dial.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 # 페이지 자료에 오늘 다이얼 줄과 갱신 시각을 붙인다
 import datetime as _dt
@@ -141,6 +150,7 @@ if os.path.exists("docs/data.json"):
     except Exception as e:
         s["구간"] = {"오류": type(e).__name__}
     s["HY스프레드"] = fetch_hy()
+    s["근접줄"] = _near.get("줄", ""); s["근접"] = _near
     s["갱신"] = _dt.datetime.now(_dt.timezone(_dt.timedelta(hours=9))).strftime("%Y-%m-%d %H:%M (한국)")
     json.dump(s, open("docs/data.json", "w", encoding="utf-8"), ensure_ascii=False)
 print(data["알림줄"]); print(data["장부"])
