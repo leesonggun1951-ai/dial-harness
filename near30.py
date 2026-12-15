@@ -9,7 +9,7 @@
 #   3) 고점 대비 15% 이상 하락하면 현금 20% 투입, 새 고점이면 다시 현금 20%.
 # 표시·알람용 시험값이다. 다이얼%·비중한도%는 바꾸지 않는다(비중 규칙은 Mr.Red가 정함).
 # 실패하면 이유만 적고 지난 값으로 채우지 않는다.
-import datetime as dt
+import datetime as dt, time
 import pandas as pd, yfinance as yf
 
 VER = "near30 v261215a"
@@ -25,10 +25,38 @@ def in_hike(d):
     return any(a <= d and (b is None or d <= b) for a, b in HIKES)
 
 
-def _close(t):
-    h = yf.Ticker(t).history(period="3y", auto_adjust=True)["Close"].dropna()
-    h.index = h.index.tz_localize(None)
-    return h
+def _close(t, tries=3, wait=20):
+    """못 받으면 기다렸다가 다시 받는다(최대 3번, 20·40초 간격)."""
+    err = None
+    for k in range(tries):
+        try:
+            h = yf.Ticker(t).history(period="3y", auto_adjust=True)["Close"].dropna()
+            if len(h) >= 200:
+                h.index = h.index.tz_localize(None)
+                return h
+            err = ValueError("자료 부족")
+        except Exception as e:
+            err = e
+        time.sleep(wait * (k + 1))
+    raise err
+
+
+def _fred_dgs10(tries=2, wait=30):
+    """^TNX를 못 받으면 FRED DGS10을 기다렸다가 받는다(시간 초과 60초)."""
+    import urllib.request as u
+    cosd = (dt.date.today() - dt.timedelta(days=500)).isoformat()
+    url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id=DGS10&cosd={cosd}"
+    err = None
+    for k in range(tries):
+        try:
+            r = u.urlopen(u.Request(url, headers={"User-Agent": "Mozilla/5.0 dial-harness"}), timeout=60).read().decode()
+            rows = [l.split(",") for l in r.strip().splitlines()[1:]]
+            s = pd.Series({pd.Timestamp(a): float(b) for a, b in rows if b not in (".", "")})
+            return s.sort_index()
+        except Exception as e:
+            err = e
+            time.sleep(wait)
+    raise err
 
 
 def bond_warning(y):
@@ -85,9 +113,12 @@ def one(px, cash_on):
 def build():
     out = {"버전": VER, "규칙": "30주 근접 3%·현금 20%(인상기·채권금리 경고)·고점 −15% 투입", "대상": {}}
     try:
-        bw = bond_warning(_close(YIELD))
-    except Exception as e:
-        bw = {"상태": f"실패({type(e).__name__})", "경고": None}
+        bw = bond_warning(_close(YIELD)); bw["출처"] = "야후 ^TNX"
+    except Exception:
+        try:
+            bw = bond_warning(_fred_dgs10()); bw["출처"] = "FRED DGS10"
+        except Exception as e:
+            bw = {"상태": f"실패({type(e).__name__}) — 다음 실행에서 다시 받음", "경고": None}
     today = dt.date.today()
     hike = in_hike(today)
     out["채권금리경고"], out["인상기"] = bw, hike
