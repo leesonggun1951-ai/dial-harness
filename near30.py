@@ -84,7 +84,7 @@ def _fred(sid, days=400, tries=1, wait=20):
 def _walcl_h41():
     """연준 총자산(백만 달러, 수요일 잔액)을 연준 H.4.1 발표문(목요일)에서 읽는다. FRED가 막힐 때 쓴다."""
     import urllib.request as u, re
-    out = {}
+    out, got = {}, 0
     d = dt.date.today()
     thursdays = [d - dt.timedelta(days=(d.weekday() - 3) % 7 + 7 * k) for k in range(7)]
     for th in thursdays:
@@ -93,13 +93,14 @@ def _walcl_h41():
             h = u.urlopen(u.Request(url, headers={"User-Agent": "Mozilla/5.0 dial-harness"}), timeout=30).read().decode("utf-8", "ignore")
         except Exception:
             continue
+        got += 1
         txt = re.sub(r"<[^>]+>", " ", h)
         txt = re.sub(r"&nbsp;|\s+", " ", txt)
         m = re.search(r"Total assets\s*(?:\(\d+\))?\s*([\d,]{7,})", txt)
         if m:
             out[pd.Timestamp(th - dt.timedelta(days=1))] = float(m.group(1).replace(",", ""))
     if len(out) < 5:
-        raise ValueError(f"H.4.1 {len(out)}주만 읽음")
+        raise ValueError(f"H.4.1 페이지 {got}/7 받음, 총자산 {len(out)}주 읽음")
     return pd.Series(out).sort_index()
 
 
@@ -218,7 +219,7 @@ def build():
     try:
         nl = net_liquidity()
     except Exception as e:
-        nl = {"상태": f"실패({type(e).__name__}) — 다음 실행에서 다시 받음", "줄어듦": None}
+        nl = {"상태": f"실패({type(e).__name__}: {str(e)[:80]}) — 다음 실행에서 다시 받음", "줄어듦": None}
     out["채권금리경고"], out["인상기"], out["순유동성"] = bw, hike, nl
     # Mr.Red 261215: 1단계 = 10년물 경고, 2단계 = 10년물 경고 + 순유동성 줄어듦 = "자산 핵심 경고"
     core = bool(bw.get("경고")) and bool(nl.get("줄어듦"))
