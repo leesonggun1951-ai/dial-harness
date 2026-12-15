@@ -6,13 +6,14 @@
 #   1) 30주선 아래에서 3% 안으로 가까워지면 레버리지(3배), 위에서 3% 안으로 내려오면 보통주(1배).
 #      3%보다 멀리 위 = 레버리지, 멀리 아래 = 보통주.
 #   2) 물가 금리인상기 또는 채권금리 경고(10년물이 30주 평균 위이고 4주 전보다 높음) 중이면 현금 20%.
+#   2-1) 경고 2단계(Mr.Red 261215): 10년물 경고 = "금리 경고", 10년물 경고 + 순유동성 4주 전보다 줄어듦 = "자산 핵심 경고". 순유동성은 참고 숫자(비중·현금 조건은 바꾸지 않음).
 #   3) 고점 대비 15% 이상 하락하면 현금 20% 투입, 새 고점이면 다시 현금 20%.
 # 표시·알람용 시험값이다. 다이얼%·비중한도%는 바꾸지 않는다(비중 규칙은 Mr.Red가 정함).
 # 실패하면 이유만 적고 지난 값으로 채우지 않는다.
 import datetime as dt, time
 import pandas as pd, yfinance as yf
 
-VER = "near30 v261215c"
+VER = "near30 v261215d"
 NEAR, CASH, DROP, PRE_DROP = 0.03, 0.20, 0.15, 0.12  # 261215 Mr.Red 확정: 3배·3%·고점 −15% 현금 투입
 # 물가 금리인상기(연준 성명 기준). 끝나면 끝 날짜를 적는다(지금 ③ 진행 중).
 HIKES = [("2022-03-17", "2023-07-26"), ("2026-09-17", None)]
@@ -57,6 +58,37 @@ def _fred_dgs10(tries=2, wait=30):
             err = e
             time.sleep(wait)
     raise err
+
+
+def _fred(sid, days=400, tries=2, wait=30):
+    """FRED 한 계열을 받는다. 못 받으면 30초 기다렸다 다시(시간 초과 60초)."""
+    import urllib.request as u
+    cosd = (dt.date.today() - dt.timedelta(days=days)).isoformat()
+    url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={sid}&cosd={cosd}"
+    err = None
+    for k in range(tries):
+        try:
+            r = u.urlopen(u.Request(url, headers={"User-Agent": "Mozilla/5.0 dial-harness"}), timeout=60).read().decode()
+            rows = [l.split(",") for l in r.strip().splitlines()[1:]]
+            return pd.Series({pd.Timestamp(a): float(b) for a, b in rows if b not in (".", "")}).sort_index()
+        except Exception as e:
+            err = e
+            time.sleep(wait)
+    raise err
+
+
+def net_liquidity():
+    """순유동성(십억 달러) = (연준 총자산 WALCL − 재무부 계좌 WTREGEN) ÷ 1000 − 역레포 RRPONTSYD.
+    금요일 기준으로 4주 전보다 줄었으면 "줄어듦"(Mr.Red 261215: 참고 숫자, 10년물과 둘 다 걸리면 자산 핵심 경고)."""
+    w, g, r = _fred("WALCL"), _fred("WTREGEN"), _fred("RRPONTSYD")
+    idx = pd.date_range(min(w.index.min(), g.index.min(), r.index.min()), dt.date.today(), freq="D")
+    f = lambda s: s.reindex(idx).ffill()
+    net = ((f(w) - f(g)) / 1000 - f(r)).dropna()
+    fri = net[net.index.weekday == 4]
+    fri = fri[fri.index <= pd.Timestamp(dt.date.today())]
+    a, b = float(fri.iloc[-1]), float(fri.iloc[-5])
+    return {"상태": "ok", "기준일": str(fri.index[-1].date()), "순유동성_십억달러": round(a, 1),
+            "4주전": round(b, 1), "변화": round(a - b, 1), "줄어듦": a < b}
 
 
 def bond_warning(y):
@@ -121,7 +153,14 @@ def build():
             bw = {"상태": f"실패({type(e).__name__}) — 다음 실행에서 다시 받음", "경고": None}
     today = dt.date.today()
     hike = in_hike(today)
-    out["채권금리경고"], out["인상기"] = bw, hike
+    try:
+        nl = net_liquidity()
+    except Exception as e:
+        nl = {"상태": f"실패({type(e).__name__}) — 다음 실행에서 다시 받음", "줄어듦": None}
+    out["채권금리경고"], out["인상기"], out["순유동성"] = bw, hike, nl
+    # Mr.Red 261215: 1단계 = 10년물 경고, 2단계 = 10년물 경고 + 순유동성 줄어듦 = "자산 핵심 경고"
+    core = bool(bw.get("경고")) and bool(nl.get("줄어듦"))
+    out["자산핵심경고"] = core
     cash_on = hike or bool(bw.get("경고"))
     out["현금20%조건"] = cash_on
     lines = []
@@ -136,7 +175,15 @@ def build():
             lines.append(f"{name} 확인 불가({type(e).__name__})")
     cond = ("인상기" if hike else "") + (" · 채권금리 경고" if bw.get("경고") else "")
     out["줄"] = "30주 근접(시험): " + " | ".join(lines) + f" | 현금 20% 조건: {'켜짐(' + cond.strip(' ·') + ')' if cash_on else '꺼짐'}"
-    al = [f"{TARGETS[t]} {a}" for t, r in out["대상"].items() for a in r.get("알람", [])]
+    liq = ("10년물 경고 켜짐" if bw.get("경고") else "10년물 경고 꺼짐") + (
+        f" · 순유동성 {nl['순유동성_십억달러']:,}십억$(4주 {nl['변화']:+,}) " if nl.get("상태") == "ok" else " · 순유동성 확인 불가 ")
+    out["줄"] += f" | 금리 경고: {liq.strip()}" + (" → ■ 자산 핵심 경고" if core else "")
+    al = []
+    if core:
+        al.append("■ 자산 핵심 경고: 10년물이 30주 평균 위에서 오르고 순유동성도 4주 전보다 줄어듦")
+    elif bw.get("경고"):
+        al.append("금리 경고: 10년물이 30주 평균 위이고 4주 전보다 높음(현금 20% 조건)")
+    al += [f"{TARGETS[t]} {a}" for t, r in out["대상"].items() for a in r.get("알람", [])]
     out["알람"] = al
     return out
 
