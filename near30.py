@@ -13,7 +13,7 @@
 import datetime as dt, time
 import pandas as pd, yfinance as yf
 
-VER = "near30 v261215d"
+VER = "near30 v261215e"
 NEAR, CASH, DROP, PRE_DROP = 0.03, 0.20, 0.15, 0.12  # 261215 Mr.Red 확정: 3배·3%·고점 −15% 현금 투입
 # 물가 금리인상기(연준 성명 기준). 끝나면 끝 날짜를 적는다(지금 ③ 진행 중).
 HIKES = [("2022-03-17", "2023-07-26"), ("2026-09-17", None)]
@@ -60,27 +60,64 @@ def _fred_dgs10(tries=2, wait=30):
     raise err
 
 
-def _fred(sid, days=400, tries=2, wait=30):
-    """FRED 한 계열을 받는다. 못 받으면 30초 기다렸다 다시(시간 초과 60초)."""
+def _fred(sid, days=400, tries=1, wait=20):
+    """FRED 한 계열. fred(시간 초과 45초) → alfred 순서로 받는다. 못 받으면 기다렸다 다시."""
     import urllib.request as u
     cosd = (dt.date.today() - dt.timedelta(days=days)).isoformat()
-    url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={sid}&cosd={cosd}"
+    urls = [f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={sid}&cosd={cosd}",
+            f"https://alfred.stlouisfed.org/graph/alfredgraph.csv?id={sid}&cosd={cosd}"]
     err = None
-    for k in range(tries):
-        try:
-            r = u.urlopen(u.Request(url, headers={"User-Agent": "Mozilla/5.0 dial-harness"}), timeout=60).read().decode()
-            rows = [l.split(",") for l in r.strip().splitlines()[1:]]
-            return pd.Series({pd.Timestamp(a): float(b) for a, b in rows if b not in (".", "")}).sort_index()
-        except Exception as e:
-            err = e
-            time.sleep(wait)
-    raise err
+    for url in urls:
+        for k in range(tries):
+            try:
+                r = u.urlopen(u.Request(url, headers={"User-Agent": "Mozilla/5.0 dial-harness"}), timeout=45).read().decode()
+                rows = [l.split(",") for l in r.strip().splitlines()[1:]]
+                s = pd.Series({pd.Timestamp(a): float(b) for a, b in rows if len(b) and b not in (".", "")}).sort_index()
+                if len(s):
+                    return s
+            except Exception as e:
+                err = e
+                time.sleep(wait)
+    raise err or ValueError("자료 없음")
+
+
+def _json(url):
+    import urllib.request as u, json as j
+    return j.loads(u.urlopen(u.Request(url, headers={"User-Agent": "Mozilla/5.0 dial-harness"}), timeout=45).read().decode())
+
+
+def _tga():
+    """재무부 계좌(백만 달러). FRED WTREGEN → 재무부 fiscaldata 일일 잔고(Treasury General Account 마감 잔고)."""
+    try:
+        return _fred("WTREGEN"), "FRED"
+    except Exception:
+        d = (dt.date.today() - dt.timedelta(days=400)).isoformat()
+        js = _json("https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v1/accounting/dts/operating_cash_balance"
+                   f"?filter=record_date:gte:{d}&page[size]=10000&fields=record_date,account_type,close_today_bal,open_today_bal")
+        s = {}
+        for r in js["data"]:
+            if "Treasury General Account" in r["account_type"] and "Total" not in r["account_type"]:
+                v = r.get("close_today_bal") if r.get("close_today_bal") not in (None, "null") else r.get("open_today_bal")
+                s[pd.Timestamp(r["record_date"])] = float(v)
+        return pd.Series(s).sort_index(), "재무부 fiscaldata"
+
+
+def _rrp():
+    """역레포(십억 달러). FRED RRPONTSYD → 뉴욕 연준 API."""
+    try:
+        return _fred("RRPONTSYD"), "FRED"
+    except Exception:
+        d = (dt.date.today() - dt.timedelta(days=400)).isoformat()
+        js = _json(f"https://markets.newyorkfed.org/api/rp/reverserepo/propositions/search.json?startDate={d}")
+        s = {pd.Timestamp(o["operationDate"]): float(o.get("totalAmtAccepted", 0)) / 1e9 for o in js["repo"]["operations"]}
+        return pd.Series(s).sort_index(), "뉴욕 연준"
 
 
 def net_liquidity():
     """순유동성(십억 달러) = (연준 총자산 WALCL − 재무부 계좌 WTREGEN) ÷ 1000 − 역레포 RRPONTSYD.
     금요일 기준으로 4주 전보다 줄었으면 "줄어듦"(Mr.Red 261215: 참고 숫자, 10년물과 둘 다 걸리면 자산 핵심 경고)."""
-    w, g, r = _fred("WALCL"), _fred("WTREGEN"), _fred("RRPONTSYD")
+    w = _fred("WALCL")
+    (g, gs), (r, rs) = _tga(), _rrp()
     idx = pd.date_range(min(w.index.min(), g.index.min(), r.index.min()), dt.date.today(), freq="D")
     f = lambda s: s.reindex(idx).ffill()
     net = ((f(w) - f(g)) / 1000 - f(r)).dropna()
@@ -88,7 +125,7 @@ def net_liquidity():
     fri = fri[fri.index <= pd.Timestamp(dt.date.today())]
     a, b = float(fri.iloc[-1]), float(fri.iloc[-5])
     return {"상태": "ok", "기준일": str(fri.index[-1].date()), "순유동성_십억달러": round(a, 1),
-            "4주전": round(b, 1), "변화": round(a - b, 1), "줄어듦": a < b}
+            "4주전": round(b, 1), "변화": round(a - b, 1), "줄어듦": a < b, "출처": f"총자산 FRED · TGA {gs} · 역레포 {rs}"}
 
 
 def bond_warning(y):
