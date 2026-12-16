@@ -13,7 +13,7 @@
 import datetime as dt, time
 import pandas as pd, yfinance as yf
 
-VER = "near30 v261215i"
+VER = "near30 v261216a"
 NEAR, CASH, DROP, PRE_DROP = 0.03, 0.20, 0.15, 0.12  # 261215 Mr.Red 확정: 3배·3%·고점 −15% 현금 투입
 # 물가 금리인상기(연준 성명 기준). 끝나면 끝 날짜를 적는다(지금 ③ 진행 중).
 HIKES = [("2022-03-17", "2023-07-26"), ("2026-09-17", None)]
@@ -261,8 +261,15 @@ def build():
         try:
             r = one(_close(t), cash_on)
             out["대상"][t] = r
-            lines.append(f"{name} 30주선 대비 {r['30주선_괴리%']:+.1f}%·고점 대비 {r['고점대비%']:.1f}% → {r['모델']}"
-                         f" (현재 {r['종가']:,} · 레버 투입선 {r['레버투입선']:,} · 현금 투입선 {r['현금투입선']:,})")
+            # Mr.Red 261216 형식. 투입선 안내는 3%(NEAR) 안으로 다가왔을 때만 붙인다.
+            ln = (f"{name} : {r['종가']:.2f}, 고점대비 {r['고점대비%']:.1f}%, "
+                  f"30주선 고점대비 : {r['30주선_괴리%']:+.1f}%, 현재 {r['모델']}구간")
+            px_, lev, csh = r["종가"], r["레버투입선"], r["현금투입선"]
+            if "레버리지" not in r["모델"] and px_ < lev and lev / px_ - 1 <= NEAR:
+                ln += f"\n  레버투입할 포인트가 {(lev / px_ - 1) * 100:.1f}% 남았습니다."
+            if r["모델"].startswith("현금 20%") and px_ > csh and 1 - csh / px_ <= NEAR:
+                ln += f"\n  현금투입할 포인트가 {(1 - csh / px_) * 100:.1f}% 남았습니다."
+            lines.append(ln)
         except Exception as e:
             out["대상"][t] = {"오류": type(e).__name__}
             lines.append(f"{name} 확인 불가({type(e).__name__})")

@@ -125,7 +125,8 @@ fetch("data.json?t=" + Date.now()).then(r => r.json()).then(s => {
     `기준 ${s["기준일"]} · 마지막 종가 ${s["마지막_종가일"]} · 갱신 ${s["갱신"] || "-"} · 배분 ` +
     Object.entries(s["배분%"]).map(([t, v]) => `${t} ${v}%`).join(" · ");
   document.getElementById("dial").textContent = s["다이얼줄"] || "-";
-  document.getElementById("near").textContent = s["근접줄"] || "";
+  {const esc=x=>x.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+  document.getElementById("near").innerHTML = esc(s["근접줄"] || "").replace(/(나스닥100 : |다우 : |SOXX : |30주선 고점대비|고점대비|현재 [^,\n]*구간)/g,"<b>$1</b>");}
   (function(){ const t = s["세숫자"] || {}; const f = (v, d) => v == null ? "확인 불가" : v.toFixed(d);
     document.getElementById("three").textContent = `심리온도 SOXX ${f(t["심리온도"], 2)}` +
       (t["심리온도_순위%"] != null ? ` (4년 중 상위 ${t["심리온도_순위%"]}%)` : "") +
