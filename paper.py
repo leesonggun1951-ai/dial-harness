@@ -9,7 +9,9 @@ NAMES = ["보유(지금 그대로, 항상 100%)", "올인/털기(추세만: 30�
          "방향추세×변동성(5번 시험: 30주선 위+30주선 오름)"]
 # 261130 Mr.Red "진행": 5번 = 4번에 30주선 방향(지난주보다 오름) 조건을 더한 시험 장부. 12/21 4주 시험 끝에 4번과 견줘 본 규칙 여부를 정한다.
 STEP = 5  # 가상 액션으로 적는 최소 변화(%p)
-hold = json.load(open("holdings.json", encoding="utf-8"))
+# 261225 Mr.Red "보유파일 지워": 보유는 가정하지 않는다. holdings.json이 없으면 장부는 모델 기준 SOXX 100%로 돈다(보유 아님).
+hold = (json.load(open("holdings.json", encoding="utf-8")) if os.path.exists("holdings.json")
+        else {"SOXX": {"weight": 100, "note": "모델 장부 기준(보유 아님)"}})
 alloc = {t: float(v["weight"]) / 100 for t, v in hold.items() if v.get("weight")}
 tick = list(alloc)
 px = yf.download(tick, period="3y", auto_adjust=True, progress=False)["Close"]

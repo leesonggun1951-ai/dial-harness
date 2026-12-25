@@ -15,15 +15,16 @@ def build(dial, paper):
     ps = paper.get("방식", {})
     if not res or M2 not in ps or M4 not in ps:
         return [{"제목": "지금 상태", "글": "오늘 숫자를 못 읽어 해석을 만들지 못했다."}]
-    held = [t for t, r in res.items() if "배분" in r]
     e2, e4 = ps[M2]["노출%"], ps[M4]["노출%"]
+    # 261225: 보유 파일이 없으면 모델 장부 종목으로 본다(보유 가정 안 함, "지금 %"는 쓰지 않음)
+    held = [t for t, r in res.items() if "배분" in r] or [t for t in e2 if t in res]
     tgt = {t: round((e2.get(t, 0) + e4.get(t, 0)) / 2) for t in held}
-    cur = {t: round(res[t]["배분"]["지금%"]) for t in held}
+    cur = {t: round(res[t]["배분"]["지금%"]) for t in held if "배분" in res[t]}
     day = res[held[0]]["종가일"] if held else dial.get("마지막_봉", "")
 
     # 1. 지금 상태
     dials = " · ".join(f"{t} {r['다이얼%']}%" for t, r in res.items() if "다이얼%" in r)
-    gap = " · ".join(f"{t} {tgt[t]}%(지금 {cur[t]}%)" for t in held)
+    gap = " · ".join(f"{t} {tgt[t]}%" + (f"(지금 {cur[t]}%)" if t in cur else "") for t in held)
     out = [{"제목": "지금 상태", "글": f"다이얼 {dials} ({day} 종가). 규칙 ③-1 목표 비중(2번·4번 평균): {gap}."}]
 
     # 2. 다시 열리는 조건
